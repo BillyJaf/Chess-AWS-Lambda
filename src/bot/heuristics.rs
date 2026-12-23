@@ -1,20 +1,33 @@
-use pleco::{Board, Piece, Player, SQ};
+use shakmaty::{Chess, Color, Position, Role};
 
-pub fn is_game_over(board: &Board) -> bool {
-    board.checkmate() || board.stalemate()
+pub const WIN_SCORE: i32 = i32::MAX - 1;
+pub const LOSS_SCORE: i32 = i32::MIN + 1;
+pub const DRAW_SCORE: i32 = 0;
+
+const ENDGAME_MATERIAL_THRESHOLD: i32 = 30;
+
+const PAWN_VALUE: i32 = 100;
+const KNIGHT_VALUE: i32 = 320;
+const BISHOP_VALUE: i32 = 330;
+const ROOK_VALUE: i32 = 500;
+const QUEEN_VALUE: i32 = 900;
+const KING_VALUE: i32 = 20_000;
+
+pub fn is_game_over(pos: &Chess) -> bool {
+    pos.is_checkmate() || pos.is_stalemate()
 }
 
-pub fn heuristic(board: &Board, bot_colour: Player) -> i32 {
-    if board.checkmate() {
-        if board.turn() == bot_colour {
-            return i32::MIN + 1;
+pub fn heuristic(pos: &Chess, bot_colour: Color) -> i32 {
+    if pos.is_checkmate() {
+        if pos.turn() == bot_colour {
+            return LOSS_SCORE;
         } else {
-            return i32::MAX - 1;
+            return WIN_SCORE;
         }
     }
 
-    if board.stalemate() {
-        return 0;
+    if pos.is_stalemate() {
+        return DRAW_SCORE;
     }
 
     // Count the pieces on board by traditional evaluation.
@@ -22,166 +35,138 @@ pub fn heuristic(board: &Board, bot_colour: Player) -> i32 {
     // We discard kings from this evaluation.
     let mut traditional_piece_value = 0;
 
-    for i in 0..64 {
-        match board.piece_at_sq(SQ(i)) {
-            Piece::WhitePawn => traditional_piece_value += 1,
-            Piece::WhiteKnight => traditional_piece_value += 3,
-            Piece::WhiteBishop => traditional_piece_value += 3,
-            Piece::WhiteRook => traditional_piece_value += 5,
-            Piece::WhiteQueen => traditional_piece_value += 9,
-
-            Piece::BlackPawn => traditional_piece_value += 1,
-            Piece::BlackKnight => traditional_piece_value += 3,
-            Piece::BlackBishop => traditional_piece_value += 3,
-            Piece::BlackRook => traditional_piece_value += 5,
-            Piece::BlackQueen => traditional_piece_value += 9,
-
-            _ => continue,
+    for (_, piece) in pos.board().iter() {
+        match piece.role {
+            Role::Pawn => traditional_piece_value += 1,
+            Role::Knight | Role::Bishop => traditional_piece_value += 3,
+            Role::Rook => traditional_piece_value += 5,
+            Role::Queen => traditional_piece_value += 9,
+            Role::King => continue,
         }
     }
 
     // Threshold for the game to be considered endgame.
     // This is subject to scrutiny / changing.
-    let is_endgame = traditional_piece_value <= 30;
+    let is_endgame = traditional_piece_value <= ENDGAME_MATERIAL_THRESHOLD;
 
     let mut evaluation = 0;
 
-    for i in 0..64 {
-        match board.piece_at_sq(SQ(i)) {
-            Piece::WhitePawn => evaluation += pawn_value(Player::White, bot_colour, i),
-            Piece::WhiteKnight => evaluation += knight_value(Player::White, bot_colour, i),
-            Piece::WhiteBishop => evaluation += bishop_value(Player::White, bot_colour, i),
-            Piece::WhiteRook => evaluation += rook_value(Player::White, bot_colour, i),
-            Piece::WhiteQueen => evaluation += queen_value(Player::White, bot_colour, i),
-            Piece::WhiteKing => {
+    for (sq, piece) in pos.board().iter() {
+        let square_index = usize::from(sq);
+        evaluation += match piece.role {
+            Role::Pawn => pawn_value(piece.color, bot_colour, square_index),
+            Role::Knight => knight_value(piece.color, bot_colour, square_index),
+            Role::Bishop => bishop_value(piece.color, bot_colour, square_index),
+            Role::Rook => rook_value(piece.color, bot_colour, square_index),
+            Role::Queen => queen_value(piece.color, bot_colour, square_index),
+            Role::King => {
                 if is_endgame {
-                    evaluation += king_end_value(Player::White, bot_colour, i)
+                    king_end_value(piece.color, bot_colour, square_index)
                 } else {
-                    evaluation += king_early_value(Player::White, bot_colour, i)
+                    king_early_value(piece.color, bot_colour, square_index)
                 }
             }
-
-            Piece::BlackPawn => evaluation += pawn_value(Player::Black, bot_colour, i),
-            Piece::BlackKnight => evaluation += knight_value(Player::Black, bot_colour, i),
-            Piece::BlackBishop => evaluation += bishop_value(Player::Black, bot_colour, i),
-            Piece::BlackRook => evaluation += rook_value(Player::Black, bot_colour, i),
-            Piece::BlackQueen => evaluation += queen_value(Player::Black, bot_colour, i),
-            Piece::BlackKing => {
-                if is_endgame {
-                    evaluation += king_end_value(Player::Black, bot_colour, i)
-                } else {
-                    evaluation += king_early_value(Player::Black, bot_colour, i)
-                }
-            }
-
-            _ => continue,
-        }
+        };
     }
+
     evaluation
 }
 
-fn pawn_value(piece_colour: Player, bot_colour: Player, square_index: u8) -> i32 {
-    let pawn_value = 100;
-    let pawn_square_evaluation = if piece_colour == Player::Black {
-        BLACK_PAWN_EVALUATION[square_index as usize] as i32
+fn pawn_value(piece_colour: Color, bot_colour: Color, square_index: usize) -> i32 {
+    let pawn_square_evaluation = if piece_colour == Color::Black {
+        BLACK_PAWN_EVALUATION[square_index] as i32
     } else {
-        WHITE_PAWN_EVALUATION[square_index as usize] as i32
+        WHITE_PAWN_EVALUATION[square_index] as i32
     };
 
     if piece_colour == bot_colour {
-        pawn_value + pawn_square_evaluation
+        PAWN_VALUE + pawn_square_evaluation
     } else {
-        -(pawn_value + pawn_square_evaluation)
+        -(PAWN_VALUE + pawn_square_evaluation)
     }
 }
 
-fn knight_value(piece_colour: Player, bot_colour: Player, square_index: u8) -> i32 {
-    let knight_value = 320;
-    let knight_square_evaluation = if piece_colour == Player::Black {
-        BLACK_KNIGHT_EVALUATION[square_index as usize] as i32
+fn knight_value(piece_colour: Color, bot_colour: Color, square_index: usize) -> i32 {
+    let knight_square_evaluation = if piece_colour == Color::Black {
+        BLACK_KNIGHT_EVALUATION[square_index] as i32
     } else {
-        WHITE_KNIGHT_EVALUATION[square_index as usize] as i32
+        WHITE_KNIGHT_EVALUATION[square_index] as i32
     };
 
     if piece_colour == bot_colour {
-        knight_value + knight_square_evaluation
+        KNIGHT_VALUE + knight_square_evaluation
     } else {
-        -(knight_value + knight_square_evaluation)
+        -(KNIGHT_VALUE + knight_square_evaluation)
     }
 }
 
-fn bishop_value(piece_colour: Player, bot_colour: Player, square_index: u8) -> i32 {
-    let bishop_value = 330;
-    let bishop_square_evaluation = if piece_colour == Player::Black {
-        BLACK_BISHOP_EVALUATION[square_index as usize] as i32
+fn bishop_value(piece_colour: Color, bot_colour: Color, square_index: usize) -> i32 {
+    let bishop_square_evaluation = if piece_colour == Color::Black {
+        BLACK_BISHOP_EVALUATION[square_index] as i32
     } else {
-        WHITE_BISHOP_EVALUATION[square_index as usize] as i32
+        WHITE_BISHOP_EVALUATION[square_index] as i32
     };
 
     if piece_colour == bot_colour {
-        bishop_value + bishop_square_evaluation
+        BISHOP_VALUE + bishop_square_evaluation
     } else {
-        -(bishop_value + bishop_square_evaluation)
+        -(BISHOP_VALUE + bishop_square_evaluation)
     }
 }
 
-fn rook_value(piece_colour: Player, bot_colour: Player, square_index: u8) -> i32 {
-    let rook_value = 500;
-    let rook_square_evaluation = if piece_colour == Player::Black {
-        BLACK_ROOK_EVALUATION[square_index as usize] as i32
+fn rook_value(piece_colour: Color, bot_colour: Color, square_index: usize) -> i32 {
+    let rook_square_evaluation = if piece_colour == Color::Black {
+        BLACK_ROOK_EVALUATION[square_index] as i32
     } else {
-        WHITE_ROOK_EVALUATION[square_index as usize] as i32
+        WHITE_ROOK_EVALUATION[square_index] as i32
     };
 
     if piece_colour == bot_colour {
-        rook_value + rook_square_evaluation
+        ROOK_VALUE + rook_square_evaluation
     } else {
-        -(rook_value + rook_square_evaluation)
+        -(ROOK_VALUE + rook_square_evaluation)
     }
 }
 
-fn queen_value(piece_colour: Player, bot_colour: Player, square_index: u8) -> i32 {
-    let queen_value = 900;
-    let queen_square_evaluation = if piece_colour == Player::Black {
-        BLACK_QUEEN_EVALUATION[square_index as usize] as i32
+fn queen_value(piece_colour: Color, bot_colour: Color, square_index: usize) -> i32 {
+    let queen_square_evaluation = if piece_colour == Color::Black {
+        BLACK_QUEEN_EVALUATION[square_index] as i32
     } else {
-        WHITE_QUEEN_EVALUATION[square_index as usize] as i32
+        WHITE_QUEEN_EVALUATION[square_index] as i32
     };
 
     if piece_colour == bot_colour {
-        queen_value + queen_square_evaluation
+        QUEEN_VALUE + queen_square_evaluation
     } else {
-        -(queen_value + queen_square_evaluation)
+        -(QUEEN_VALUE + queen_square_evaluation)
     }
 }
 
-fn king_early_value(piece_colour: Player, bot_colour: Player, square_index: u8) -> i32 {
-    let king_value = 20000;
-    let king_square_evaluation = if piece_colour == Player::Black {
-        BLACK_KING_EARLY_EVALUATION[square_index as usize] as i32
+fn king_early_value(piece_colour: Color, bot_colour: Color, square_index: usize) -> i32 {
+    let king_square_evaluation = if piece_colour == Color::Black {
+        BLACK_KING_EARLY_EVALUATION[square_index] as i32
     } else {
-        WHITE_KING_EARLY_EVALUATION[square_index as usize] as i32
+        WHITE_KING_EARLY_EVALUATION[square_index] as i32
     };
 
     if piece_colour == bot_colour {
-        king_value + king_square_evaluation
+        KING_VALUE + king_square_evaluation
     } else {
-        -(king_value + king_square_evaluation)
+        -(KING_VALUE + king_square_evaluation)
     }
 }
 
-fn king_end_value(piece_colour: Player, bot_colour: Player, square_index: u8) -> i32 {
-    let king_value = 20000;
-    let king_square_evaluation = if piece_colour == Player::Black {
-        BLACK_KING_END_EVALUATION[square_index as usize] as i32
+fn king_end_value(piece_colour: Color, bot_colour: Color, square_index: usize) -> i32 {
+    let king_square_evaluation = if piece_colour == Color::Black {
+        BLACK_KING_END_EVALUATION[square_index] as i32
     } else {
-        WHITE_KING_END_EVALUATION[square_index as usize] as i32
+        WHITE_KING_END_EVALUATION[square_index] as i32
     };
 
     if piece_colour == bot_colour {
-        king_value + king_square_evaluation
+        KING_VALUE + king_square_evaluation
     } else {
-        -(king_value + king_square_evaluation)
+        -(KING_VALUE + king_square_evaluation)
     }
 }
 
@@ -198,9 +183,9 @@ fn king_end_value(piece_colour: Player, bot_colour: Player, square_index: u8) ->
 //                                      A7,  B7,  C7,  D7,  E7,  F7,  G7,  H7,
 //                                      A8,  B8,  C8,  D8,  E8,  F8,  G8,  H8,
 //
-// The reasoning for this decision is that Pleco indexes square A1 = 0, B1 = 1...
+// The reasoning for this decision is that shakmaty indexes square A1 = 0, B1 = 1...
 // If the board was setup normally, then the square A8 would be indexed with 0.
-// This arrangement allows for Pleco square indexes to be used into the evaluation table.
+// This arrangement allows for shakmaty square indexes to be used directly into the evaluation table.
 // This is true for every evaluation. The black evaluation is the reverse of the white evaluation.
 
 #[rustfmt::skip]

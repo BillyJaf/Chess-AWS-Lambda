@@ -1,3 +1,2 @@
 pub mod engine;
-
-mod heuristics;
+pub mod heuristics;

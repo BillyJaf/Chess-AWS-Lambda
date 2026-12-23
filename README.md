@@ -1,326 +1,243 @@
-# Rust Chess Bot Backend
+# Chess AWS Lambda
 
-## Authors
-- Billy Jaffray
+A serverless Rust chess engine and HTTP JSON API deployed on AWS Lambda.
+
+Pairs with the TypeScript/React frontend at [BillyJaf/Chess-Frontend-TS](https://github.com/BillyJaf/Chess-Frontend-TS).
 
 ## Overview
-An AWS-Lambda API for a chess client-server application.   
-Checkout the frontend [here](https://github.com/BillyJaf/Chess-Frontend-TS)!
 
-## Background and Motivation
-I enjoy both playing chess and programming - creating a chess bot is a natural extension.
-The goal of the project is to become more familiar with Rust and low-level programming concepts.
-I also intend to increase my confidence with RESTful APIs and general algorithms.
+This service exposes stateless HTTP endpoints for validating positions, generating legal moves (in both UCI and SAN notation), and computing engine responses from a [FEN](https://en.wikipedia.org/wiki/Forsyth%E2%80%93Edwards_Notation) string.
 
-## Goals and Non-Goals
-### Goals
-- Create a chess bot that outputs reasonable moves with a performance of >1800 elo.
-- Become confident with Rust and low-level memory management.
-- Learn backend design fundamentals / industry standards.
+Key design choices:
 
-### Non-Goals
-- Frontend UI design (this will be a separate project).
-- Programming move generation (a high-level understanding is sufficient).
+- **Single-crate chess core (`shakmaty`):** Strict FEN parsing, bitboard legal move generation, copy-make search, and infallible UCI/SAN formatting without string round-tripping.
+- **Alpha-beta search with mate-distance ordering:** Fixed depth-4 minimax with alpha-beta pruning that prefers faster checkmates when winning and delays checkmate when losing.
+- **Piece-square evaluation:** Material & phase-aware Piece-Square Tables (early-game vs. endgame king tables) adapted from the [Simplified Evaluation Function](https://www.chessprogramming.org/Simplified_Evaluation_Function).
+- **Lambda-tuned runtime:** Single-threaded Tokio (`flavor = "current_thread"`), structured request logging via `tracing` for CloudWatch Logs, and an LTO/stripped release profile targeting small binaries and fast cold starts.
 
-## Endpoints
+## Repository Layout
 
-## `GET /health_check`
+```text
+├── src/
+│   ├── main.rs               # Thin AWS Lambda entrypoint (tracing + lambda_http)
+│   ├── lib.rs                # HTTP router, JSON helpers, structured request logging
+│   ├── types.rs              # Engine search types and API request/response DTOs
+│   ├── utils.rs              # FEN parsing/serialization and legal move expansion
+│   ├── bot/
+│   │   ├── engine.rs         # Alpha-beta search engine
+│   │   └── heuristics.rs     # Material and piece-square table evaluation
+│   └── handlers/
+│       ├── health_check.rs   # GET  /health_check
+│       ├── validate_fen.rs   # POST /validate_fen
+│       ├── legal_moves.rs    # POST /legal_moves
+│       └── best_move.rs      # POST /best_move
+└── tests/
+    ├── api.rs                # HTTP router and error contract integration tests
+    └── engine.rs             # Heuristic symmetry, ordering, and mate-in-1/2 tests
+```
 
-Performs a basic health check on the API. Useful to confirm that the service is running.
+## Local Development & Building
 
-### Request
+### Test, Format & Lint
 
-**Method:** `GET`  
-**URL:** `/health_check`  
-**Headers:** _None required_  
+```bash
+cargo test
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+```
 
-### Response
+### Run & Package for AWS Lambda
 
-**Status Code:** `200 OK`  
-**Headers:** `{ "Content-Type": "application/json" }` 
-**Body:**
+Using [cargo-lambda](https://www.cargo-lambda.info/):
+
+```bash
+# Local HTTP emulator (http://localhost:9000)
+cargo lambda watch
+
+# Optimized release build for AWS Lambda (Graviton2 / ARM64)
+cargo lambda build --release --arm64
+```
+
+## API Reference
+
+All responses return `Content-Type: application/json`.
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/health_check` | Service liveness check |
+| `POST` | `/validate_fen` | Validate a FEN string (always returns `200` on valid JSON) |
+| `POST` | `/legal_moves` | Return all legal moves and resulting states from a FEN |
+| `POST` | `/best_move` | Compute the engine's best move and opponent follow-up states |
+
+### Shared Error Responses
+
+All non-`200` responses return a uniform JSON body `{ "error": "<message>" }`:
+
+| Status | Meaning |
+|---|---|
+| `400 Bad Request` | Malformed JSON body, invalid FEN, or no legal moves on `/best_move` |
+| `404 Not Found` | Unknown route |
+| `405 Method Not Allowed` | Known route invoked with an unsupported HTTP method |
+
+### Shared Types
+
+- `GameOver`: `"White"` | `"Black"` | `"Stalemate"` (`null` when the game is ongoing)
+- `ResultingGameState`:
+  ```json
+  {
+    "uci_move": "h3h4",
+    "san_move": "h4",
+    "resulting_fen": "k7/8/8/8/7P/8/8/K7 b - - 0 1",
+    "game_over": null
+  }
+  ```
+
+---
+
+### `GET /health_check`
+
+**Response (`200 OK`):**
 ```json
 {
   "status": "ok"
 }
 ```
 
-## `POST /legal_moves`
+---
 
-Returns all legal moves from a current position (represented as a [FEN string](https://en.wikipedia.org/wiki/Forsyth%E2%80%93Edwards_Notation)) along with a field to indicate if the current game has ended (checkmate, stalemate or neither). Each element in the list of legal moves contains both the [UCI](https://en.wikipedia.org/wiki/Universal_Chess_Interface) and [SAN](https://en.wikipedia.org/wiki/Algebraic_notation_(chess)) notation of the legal move, the resulting FEN string if the move is applied, and if the resulting game has ended.
+### `POST /validate_fen`
 
-### Request
-
-**Method:** `POST`  
-**URL:** `/legal_moves`  
-**Headers:** `{ "Content-Type": "application/json" }`  
-**Body Parameters:**
-
-| Field | Type   | Required | Description                         |
-|-------|--------|----------|-------------------------------------|
-| `fen` | `String` | Yes | A valid FEN string |
-
-**Example Request Body:**
-```json
-{
-  "fen": "k7/8/8/8/8/7P/8/K7 w - - 0 1"
-}
-```
-
-
-### Responses
-
-**Status Code:** `200 OK`  
-**Headers:** `{ "Content-Type": "application/json" }`  
-**Body Parameters:**
-
-Top-Level Fields:
-| Field | Type   | Description                         |
-|-------|--------|-------------------------------------|
-| game_over | `Option<GameOver>` | `null` if the game is not over, otherwise the outcome of the game |
-| legal_moves | `Vec<ResultingGameState>` | List of possible gamestates from the current gamestate |
-
-`GameOver` enum:
-| Variant       | Meaning           |
-| ------------- | ----------------- |
-| `"White"`     | White checkmates  |
-| `"Black"`     | Black checkmates  |
-| `"Stalemate"` | Stalemate reached |
-
-`ResultingGameState` struct:
-| Field  | Type     | Description                      |
-| ------ | -------- | -------------------------------- |
-| `uci_move` | `String` | legal UCI move string from current position |
-| `san_move` | `String` | legal SAN move string from current position |
-| `resulting_fen` | `String` | resulting FEN string of gamestate if the move is applied |
-| `game_over` | `Option<GameOver>` | `null` if the resulting game is not over, otherwise the outcome of the resulting game |
-
-
-
-**Example Response Body:**
-
-```json
-{
-    "game_over": null,
-    "legal_moves": [
-        {
-            "uci_move": "h3h4",
-            "san_move": "h4",
-            "resulting_fen": "k7/8/8/8/7P/8/8/K7 b - - 0 1",
-            "game_over": null
-        },
-        {
-            "uci_move": "a1b1",
-            "san_move": "Kb1",
-            "resulting_fen": "k7/8/8/8/8/7P/8/1K6 b - - 1 1",
-            "game_over": null
-        },
-        {
-            "uci_move": "a1a2",
-            "san_move": "Ka2",
-            "resulting_fen": "k7/8/8/8/8/7P/K7/8 b - - 1 1",
-            "game_over": null
-        },
-        {
-            "uci_move": "a1b2",
-            "san_move": "Kb2",
-            "resulting_fen": "k7/8/8/8/8/7P/1K6/8 b - - 1 1",
-            "game_over": null
-        }
-    ]
-}
-```
-
-**Status Code:** `400 BAD REQUEST`  
-**Headers:** `{ "Content-Type": "application/json" }`  
-**Body Parameters:**
-
-| Field | Type   | Description                         |
-|-------|--------|-------------------------------------|
-| `error` | `String` | Debug message of `pleco::board::FenBuildError` |
-
-**Example Response Body:**
-
-```json
-{
-  "error": "Invalid FEN: invalid number of fen sections: 1, expected 6\n"
-}
-```
-
-## `POST /validate_fen`
-
-Checks if a given FEN string is a valid position. Returns true with no error if the position is valid, or false with the given FEN error.
-As the purpose of this endpoint is validation, it replies with 200 even if the given string is not valid.
-
-### Request
-
-**Method:** `POST`  
-**URL:** `/validate_fen`  
-**Headers:** `{ "Content-Type": "application/json" }`  
-**Body Parameters:**
-
-| Field | Type   | Required | Description                         |
-|-------|--------|----------|-------------------------------------|
-| `fen` | `String` | Yes | A potentially invalid FEN string |
-
-**Example Request Body:**
+**Request:**
 ```json
 {
   "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 }
 ```
 
-
-### Responses
-
-**Status Code:** `200 OK`  
-**Headers:** `{ "Content-Type": "application/json" }`  
-**Body Parameters:**
-
-Top-Level Fields:
-| Field | Type   | Description                         |
-|-------|--------|-------------------------------------|
-| valid | `bool` | `true` if the game is valid, `false` otherwise |
-| error | `Option<String>` | `null` if the game is valid, debug message of `pleco::board::FenBuildError` otherwise |
-
-
-**Example Response Body 1:**
-
+**Response (`200 OK`):**
 ```json
 {
-  "valid":true,
-  "error":null
+  "valid": true,
+  "error": null
 }
 ```
 
-**Example Response Body 2:**
-
 ```json
 {
-  "valid":false,
-  "error":"invalid number of fen sections: 1, expected 6\n"
+  "valid": false,
+  "error": "invalid fen"
 }
 ```
 
-## `POST /best_move`
+---
 
-Returns the bot's best move from a current position in both [UCI](https://en.wikipedia.org/wiki/Universal_Chess_Interface) and [SAN](https://en.wikipedia.org/wiki/Algebraic_notation_(chess)) notation along with the resulting FEN string, a field to indicate if the current game has ended (checkmate, stalemate or neither) and a list of legal moves the player can make from the resulting position. 
+### `POST /legal_moves`
 
-### Request
+**Request:**
+```json
+{
+  "fen": "k7/8/8/8/8/7P/8/K7 w - - 0 1"
+}
+```
 
-**Method:** `POST`  
-**URL:** `/best_move`  
-**Headers:** `{ "Content-Type": "application/json" }`  
-**Body Parameters:**
+**Response (`200 OK`):** returns `game_over` (`Option<GameOver>`) and `legal_moves` (`Vec<ResultingGameState>`).
 
-| Field | Type   | Required | Description                         |
-|-------|--------|----------|-------------------------------------|
-| `fen` | `String` | Yes | A valid FEN string |
+<details>
+<summary>Example response</summary>
 
-**Example Request Body:**
+```json
+{
+  "game_over": null,
+  "legal_moves": [
+    {
+      "uci_move": "h3h4",
+      "san_move": "h4",
+      "resulting_fen": "k7/8/8/8/7P/8/8/K7 b - - 0 1",
+      "game_over": null
+    },
+    {
+      "uci_move": "a1b1",
+      "san_move": "Kb1",
+      "resulting_fen": "k7/8/8/8/8/7P/8/1K6 b - - 1 1",
+      "game_over": null
+    },
+    {
+      "uci_move": "a1a2",
+      "san_move": "Ka2",
+      "resulting_fen": "k7/8/8/8/8/7P/K7/8 b - - 1 1",
+      "game_over": null
+    },
+    {
+      "uci_move": "a1b2",
+      "san_move": "Kb2",
+      "resulting_fen": "k7/8/8/8/8/7P/1K6/8 b - - 1 1",
+      "game_over": null
+    }
+  ]
+}
+```
+
+</details>
+
+---
+
+### `POST /best_move`
+
+**Request:**
 ```json
 {
   "fen": "k7/8/8/8/8/8/6P1/K7 b - - 0 1"
 }
 ```
 
+**Response (`200 OK`):** returns `game_over`, `uci_move`, `san_move`, `resulting_fen`, and `resulting_legal_moves` (`Vec<ResultingGameState>`). Returns `400 Bad Request` with `{ "error": "No Legal Moves." }` if the position is already checkmate or stalemate.
 
-### Responses
-
-**Status Code:** `200 OK`  
-**Headers:** `{ "Content-Type": "application/json" }`  
-**Body Parameters:**
-
-Top-Level Fields:
-| Field | Type   | Description                         |
-|-------|--------|-------------------------------------|
-| game_over | `Option<GameOver>` | `null` if the game is not over, otherwise the outcome of the game |
-| uci_move | `String` | UCI notation of the move the bot believes is best |
-| san_move | `String` | SAN notation of the move the bot believes is best |
-| resulting_fen | `String` | The resulting FEN string if the move is applied to the current game |
-| resulting_legal_moves | `Vec<ResultingGameState>` | List of possible gamestates from the current gamestate |
-
-`GameOver` enum:
-| Variant       | Meaning           |
-| ------------- | ----------------- |
-| `"White"`     | White checkmates  |
-| `"Black"`     | Black checkmates  |
-| `"Stalemate"` | Stalemate reached |
-
-`ResultingGameState` struct:
-| Field  | Type     | Description                      |
-| ------ | -------- | -------------------------------- |
-| `uci_move` | `String` | legal UCI move string from the resulting position |
-| `san_move` | `String` | legal SAN move string from the resulting position |
-| `resulting_fen` | `String` | resulting FEN string of gamestate if the move is applied |
-| `game_over` | `Option<GameOver>` | `null` if the resulting game is not over, otherwise the outcome of the resulting game |
-
-
-
-**Example Response Body:**
+<details>
+<summary>Example response</summary>
 
 ```json
 {
-    "game_over": null,
-    "uci_move": "a8b7",
-    "san_move": "Kb7",
-    "resulting_fen": "8/1k6/8/8/8/8/6P1/K7 w - - 1 2",
-    "resulting_legal_moves": [
-        {
-            "uci_move": "g2g3",
-            "san_move": "g3",
-            "resulting_fen": "8/1k6/8/8/8/6P1/8/K7 b - - 0 2",
-            "game_over": null
-        },
-        {
-            "uci_move": "g2g4",
-            "san_move": "g4",
-            "resulting_fen": "8/1k6/8/8/6P1/8/8/K7 b - - 0 2",
-            "game_over": null
-        },
-        {
-            "uci_move": "a1b1",
-            "san_move": "Kb1",
-            "resulting_fen": "8/1k6/8/8/8/8/6P1/1K6 b - - 2 2",
-            "game_over": null
-        },
-        {
-            "uci_move": "a1a2",
-            "san_move": "Ka2",
-            "resulting_fen": "8/1k6/8/8/8/8/K5P1/8 b - - 2 2",
-            "game_over": null
-        },
-        {
-            "uci_move": "a1b2",
-            "san_move": "Kb2",
-            "resulting_fen": "8/1k6/8/8/8/8/1K4P1/8 b - - 2 2",
-            "game_over": null
-        }
-    ]
+  "game_over": null,
+  "uci_move": "a8b7",
+  "san_move": "Kb7",
+  "resulting_fen": "8/1k6/8/8/8/8/6P1/K7 w - - 1 2",
+  "resulting_legal_moves": [
+    {
+      "uci_move": "g2g3",
+      "san_move": "g3",
+      "resulting_fen": "8/1k6/8/8/8/6P1/8/K7 b - - 0 2",
+      "game_over": null
+    },
+    {
+      "uci_move": "g2g4",
+      "san_move": "g4",
+      "resulting_fen": "8/1k6/8/8/6P1/8/8/K7 b - - 0 2",
+      "game_over": null
+    },
+    {
+      "uci_move": "a1b1",
+      "san_move": "Kb1",
+      "resulting_fen": "8/1k6/8/8/8/8/6P1/1K6 b - - 2 2",
+      "game_over": null
+    },
+    {
+      "uci_move": "a1a2",
+      "san_move": "Ka2",
+      "resulting_fen": "8/1k6/8/8/8/8/K5P1/8 b - - 2 2",
+      "game_over": null
+    },
+    {
+      "uci_move": "a1b2",
+      "san_move": "Kb2",
+      "resulting_fen": "8/1k6/8/8/8/8/1K4P1/8 b - - 2 2",
+      "game_over": null
+    }
+  ]
 }
 ```
 
-**Status Code:** `400 BAD REQUEST`  
-**Headers:** `{ "Content-Type": "application/json" }`  
-**Body Parameters:**
+</details>
 
-| Field | Type   | Description                         |
-|-------|--------|-------------------------------------|
-| `error` | `String` | Debug message of `pleco::board::FenBuildError` |
+## Known Issues
 
-**Example Response Body:**
-
-```json
-{
-  "error": "Invalid FEN: invalid number of fen sections: 1, expected 6\n"
-}
-```
-
-## Dependencies
-- pleco
-- serde
-- serde_json
-- tokio
-- shakmaty
-- lambda_http
----
+- **Draw rules:** 50-move rule and insufficient material detection.

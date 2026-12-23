@@ -1,19 +1,19 @@
 use std::cmp::Ordering;
 
-use pleco::{BitMove, Board};
 use serde::{Deserialize, Serialize};
+use shakmaty::{Chess, Move};
 
 /// Represents an evaluation score along with its height in the game tree.
 /// Height refers to the number of levels a node is from the deepest leaf.
 ///
 /// - `evaluation` is the evaluation score.
 /// - `height` is the height of the node in the search tree.
-/// - `bit_move` is the best move to make after consideration.
+/// - `chess_move` is the best move to make after consideration.
 #[derive(Debug, Eq, Clone, Copy, PartialEq)]
 pub struct MoveGenerationData {
     pub evaluation: i32,
     pub height: u8,
-    pub bit_move: BitMove,
+    pub chess_move: Option<Move>,
 }
 
 impl MoveGenerationData {
@@ -21,7 +21,7 @@ impl MoveGenerationData {
         Self {
             evaluation: i32::MIN,
             height: u8::MAX,
-            bit_move: BitMove::null(),
+            chess_move: None,
         }
     }
 
@@ -29,7 +29,7 @@ impl MoveGenerationData {
         Self {
             evaluation: i32::MAX,
             height: u8::MAX,
-            bit_move: BitMove::null(),
+            chess_move: None,
         }
     }
 }
@@ -56,7 +56,7 @@ impl PartialOrd for MoveGenerationData {
 pub struct BestMove {
     pub uci_move: String,
     pub san_move: String,
-    pub resulting_board: Board,
+    pub resulting_position: Chess,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
