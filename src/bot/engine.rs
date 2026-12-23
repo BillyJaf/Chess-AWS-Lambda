@@ -18,9 +18,9 @@ impl Engine {
         }
     }
 
-    pub fn best_move(&self) -> Option<BestMove> {
+    pub fn best_move(&self) -> Result<Option<BestMove>, String> {
         if is_game_over(&self.board) {
-            return None;
+            return Ok(None);
         }
 
         let mut current_board = self.board.clone();
@@ -37,15 +37,15 @@ impl Engine {
         );
 
         let uci_move: String = move_gen.bit_move.stringify();
-        let san_move: String = uci_to_san(&current_board.fen(), &uci_move);
+        let san_move: String = uci_to_san(&current_board.fen(), &uci_move)?;
 
         current_board.apply_move(move_gen.bit_move);
 
-        Some(BestMove {
+        Ok(Some(BestMove {
             uci_move,
             san_move,
             resulting_board: current_board,
-        })
+        }))
     }
 
     fn search(

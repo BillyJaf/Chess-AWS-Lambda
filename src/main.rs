@@ -1,4 +1,4 @@
-use lambda_http::{Body, Error, Request, Response, http::StatusCode, run, service_fn};
+use lambda_http::{Body, Error, Request, Response, http::StatusCode, run, service_fn, tracing};
 use serde::{Serialize, de::DeserializeOwned};
 
 use crate::types::{FenInput, ResponseError};
@@ -10,6 +10,7 @@ mod utils;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Error> {
+    tracing::init_default_subscriber();
     run(service_fn(handler)).await
 }
 
@@ -61,7 +62,10 @@ async fn handler(req: Request) -> Result<Response<Body>, Error> {
         },
 
         ("POST", "/validate_fen") => match parse_json::<FenInput>(&req) {
-            Ok(input) => result_response(handlers::validate_fen::validate_fen(&input.fen)),
+            Ok(input) => json_response(
+                StatusCode::OK,
+                &handlers::validate_fen::validate_fen(&input.fen),
+            ),
             Err(err) => json_response(StatusCode::BAD_REQUEST, &err),
         },
 

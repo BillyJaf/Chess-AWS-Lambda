@@ -28,17 +28,19 @@ impl MoveGenerationData {
     pub fn best_evaluation() -> Self {
         Self {
             evaluation: i32::MAX,
-            height: 0,
+            height: u8::MAX,
             bit_move: BitMove::null(),
         }
     }
 }
 
 /// Order first by the evaluation.
-/// If the evaluations are equal, order second by the height.
+/// If the evaluations are equal, break ties by height so winning lines prefer
+/// faster mates (higher height) and losing lines delay mate (lower height).
 impl Ord for MoveGenerationData {
     fn cmp(&self, other: &Self) -> Ordering {
         match self.evaluation.cmp(&other.evaluation) {
+            Ordering::Equal if self.evaluation < 0 => other.height.cmp(&self.height),
             Ordering::Equal => self.height.cmp(&other.height),
             ord => ord,
         }
