@@ -83,7 +83,7 @@ impl Engine {
                     board.apply_move(*mv);
 
                     // We only want to propagate the moves from the original vector of legal_moves.
-                    // If we are at the first iteration, we progagate the move we just made.
+                    // If we are at the first iteration, we propagate the move we just made.
                     // If not, then we propagate our parent's move.
                     let move_made = if node_height == self.search_depth {
                         *mv
@@ -113,7 +113,7 @@ impl Engine {
                     board.apply_move(*mv);
 
                     // We only want to propagate the moves from the original vector of legal_moves.
-                    // If we are at the first iteration, we progagate the move we just made.
+                    // If we are at the first iteration, we propagate the move we just made.
                     // If not, then we propagate our parent's move.
                     let move_made = if node_height == self.search_depth {
                         *mv

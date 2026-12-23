@@ -59,14 +59,14 @@ pub struct BestMove {
     pub resulting_board: Board,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub enum GameOver {
     White,
     Black,
     Stalemate,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct ResultingGameState {
     pub uci_move: String,
     pub san_move: String,
@@ -74,7 +74,7 @@ pub struct ResultingGameState {
     pub game_over: Option<GameOver>,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct BestMoveResponse {
     pub game_over: Option<GameOver>,
     pub uci_move: String,
@@ -83,24 +83,24 @@ pub struct BestMoveResponse {
     pub resulting_legal_moves: Vec<ResultingGameState>,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct HealthResponse {
     pub status: String,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct LegalMoves {
     pub game_over: Option<GameOver>,
     pub legal_moves: Vec<ResultingGameState>,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct ValidateFenResponse {
     pub valid: bool,
     pub error: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct ResponseError {
     pub error: String,
 }
