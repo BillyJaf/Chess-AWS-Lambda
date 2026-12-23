@@ -1,20 +1,23 @@
+use crate::{
+    bot::engine::Engine,
+    types::{BestMoveResponse, ResponseError},
+    utils::{game_over, get_resulting_game_states},
+};
 use pleco::Board;
-use crate::{bot::engine::Engine, types::{BestMoveResponse, ResponseError}, utils::{game_over, get_resulting_game_states}};
 
-pub async fn best_move(fen: String) -> Result<BestMoveResponse, ResponseError> {
-    let board = Board::from_fen(&fen)
-        .map_err(|e| ResponseError { error: format!("{:?}",e) })?;
+pub fn best_move(fen: &str) -> Result<BestMoveResponse, ResponseError> {
+    let board = Board::from_fen(fen).map_err(|e| ResponseError {
+        error: format!("{:?}", e),
+    })?;
 
-    let mut engine = Engine::new(board);
+    let engine = Engine::new(board);
 
-    let option_best_move = tokio::task::spawn_blocking(move || {
-        engine.best_move()
-    }).await.unwrap();
+    match engine.best_move() {
+        None => Err(ResponseError {
+            error: String::from("No Legal Moves."),
+        }),
 
-    match option_best_move {
-        None => Err(ResponseError { error: String::from("No Legal Moves.")}),
-
-        Some(best_move) => { 
+        Some(best_move) => {
             let mut new_board = best_move.resulting_board;
             let resulting_legal_moves = get_resulting_game_states(&mut new_board);
 

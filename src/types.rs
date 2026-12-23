@@ -1,18 +1,19 @@
-use std::{cmp::Ordering, u8};
+use std::cmp::Ordering;
+
 use pleco::{BitMove, Board};
 use serde::{Deserialize, Serialize};
 
 /// Represents an evaluation score along with its height in the game tree.
 /// Height refers to the number of levels a node is from the deepest leaf.
-/// 
-/// - The first `i32` is the evaluation score.
-/// - The second `i32` is the height of the node in the search tree.
-/// - The `BitMove` is the best move to make after consideration.
+///
+/// - `evaluation` is the evaluation score.
+/// - `height` is the height of the node in the search tree.
+/// - `bit_move` is the best move to make after consideration.
 #[derive(Debug, Eq, Clone, Copy, PartialEq)]
 pub struct MoveGenerationData {
     pub evaluation: i32,
     pub height: u8,
-    pub bit_move: BitMove
+    pub bit_move: BitMove,
 }
 
 impl MoveGenerationData {
@@ -77,7 +78,7 @@ pub struct BestMoveResponse {
     pub uci_move: String,
     pub san_move: String,
     pub resulting_fen: String,
-    pub resulting_legal_moves: Vec<ResultingGameState>
+    pub resulting_legal_moves: Vec<ResultingGameState>,
 }
 
 #[derive(Serialize)]

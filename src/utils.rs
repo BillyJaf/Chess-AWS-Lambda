@@ -1,17 +1,17 @@
 use pleco::{Board, Player};
-use shakmaty::{Chess, fen::Fen, san::San, uci::UciMove, CastlingMode};
+use shakmaty::{CastlingMode, Chess, fen::Fen, san::San, uci::UciMove};
 
 use crate::types::{GameOver, ResultingGameState};
 
 pub fn game_over(board: &Board) -> Option<GameOver> {
     if board.stalemate() {
-        return Some(GameOver::Stalemate)
+        return Some(GameOver::Stalemate);
     }
     if board.checkmate() {
         return match board.turn() {
             Player::White => Some(GameOver::Black),
-            Player::Black => Some(GameOver::White)
-        }
+            Player::Black => Some(GameOver::White),
+        };
     }
     None
 }
@@ -30,9 +30,9 @@ pub fn get_resulting_game_states(board: &mut Board) -> Vec<ResultingGameState> {
             uci_move,
             san_move,
             resulting_fen: board.fen(),
-            game_over: game_over(board)
+            game_over: game_over(board),
         });
-        board.undo_move();  
+        board.undo_move();
     }
 
     moves

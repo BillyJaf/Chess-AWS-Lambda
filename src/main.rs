@@ -1,117 +1,74 @@
-use lambda_http::{run, service_fn, Body, Error, Request, Response};
+use lambda_http::{Body, Error, Request, Response, http::StatusCode, run, service_fn};
+use serde::{Serialize, de::DeserializeOwned};
 
-use crate::types::FenInput;
+use crate::types::{FenInput, ResponseError};
 
-mod handlers;
 mod bot;
-mod utils;
+mod handlers;
 mod types;
+mod utils;
 
-#[tokio::main]
+#[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Error> {
     run(service_fn(handler)).await
+}
+
+fn json_response<T: Serialize>(status: StatusCode, body: &T) -> Result<Response<Body>, Error> {
+    Ok(Response::builder()
+        .status(status)
+        .header("content-type", "application/json")
+        .body(serde_json::to_string(body)?.into())?)
+}
+
+fn error_response(status: StatusCode, message: impl Into<String>) -> Result<Response<Body>, Error> {
+    json_response(
+        status,
+        &ResponseError {
+            error: message.into(),
+        },
+    )
+}
+
+fn result_response<T: Serialize>(
+    result: Result<T, ResponseError>,
+) -> Result<Response<Body>, Error> {
+    match result {
+        Ok(body) => json_response(StatusCode::OK, &body),
+        Err(err) => json_response(StatusCode::BAD_REQUEST, &err),
+    }
+}
+
+fn parse_json<T: DeserializeOwned>(req: &Request) -> Result<T, ResponseError> {
+    serde_json::from_slice(req.body()).map_err(|e| ResponseError {
+        error: format!("Invalid request body: {e}"),
+    })
 }
 
 async fn handler(req: Request) -> Result<Response<Body>, Error> {
     match (req.method().as_str(), req.uri().path()) {
         ("GET", "/health_check") => {
-            let result = handlers::health_check::health_check().await;
-            Ok(Response::builder()
-                .status(200)
-                .body(serde_json::to_string(&result)?.into())
-                .unwrap())
+            json_response(StatusCode::OK, &handlers::health_check::health_check())
         }
 
-        ("POST", "/best_move") => {
-            let fen_input: FenInput = match serde_json::from_slice(req.body()) {
-                Ok(fi) => fi,
-                Err(e) => {
-                    let error = format!("Invalid request body: {}", e);
-                    return Ok(Response::builder()
-                        .status(400)
-                        .body(serde_json::to_string(&error)?.into())
-                        .unwrap())
-                }
-            };
+        ("POST", "/best_move") => match parse_json::<FenInput>(&req) {
+            Ok(input) => result_response(handlers::best_move::best_move(&input.fen)),
+            Err(err) => json_response(StatusCode::BAD_REQUEST, &err),
+        },
 
-            let result = handlers::best_move::best_move(fen_input.fen).await;
-            match result {
-                Ok(best_move_response) => {
-                    Ok(Response::builder()
-                        .status(200)
-                        .body(serde_json::to_string(&best_move_response)?.into())
-                        .unwrap())
-                }
-                Err(response_error) => {
-                    Ok(Response::builder()
-                        .status(400)
-                        .body(serde_json::to_string(&response_error)?.into())
-                        .unwrap())
-                }
-            }
+        ("POST", "/legal_moves") => match parse_json::<FenInput>(&req) {
+            Ok(input) => result_response(handlers::legal_moves::legal_moves(&input.fen)),
+            Err(err) => json_response(StatusCode::BAD_REQUEST, &err),
+        },
+
+        ("POST", "/validate_fen") => match parse_json::<FenInput>(&req) {
+            Ok(input) => result_response(handlers::validate_fen::validate_fen(&input.fen)),
+            Err(err) => json_response(StatusCode::BAD_REQUEST, &err),
+        },
+
+        (_, "/health_check" | "/best_move" | "/legal_moves" | "/validate_fen") => {
+            error_response(StatusCode::METHOD_NOT_ALLOWED, "Method Not Allowed")
         }
 
-        ("POST", "/legal_moves") => {
-            let fen_input: FenInput = match serde_json::from_slice(req.body()) {
-                Ok(fi) => fi,
-                Err(e) => {
-                    let error = format!("Invalid request body: {}", e);
-                    return Ok(Response::builder()
-                        .status(400)
-                        .body(serde_json::to_string(&error)?.into())
-                        .unwrap())
-                }
-            };
-
-            let result = handlers::legal_moves::legal_moves(fen_input.fen).await;
-            match result {
-                Ok(legal_moves) => {
-                    Ok(Response::builder()
-                        .status(200)
-                        .body(serde_json::to_string(&legal_moves)?.into())
-                        .unwrap())
-                }
-                Err(response_error) => {
-                    Ok(Response::builder()
-                        .status(400)
-                        .body(serde_json::to_string(&response_error)?.into())
-                        .unwrap())
-                }
-            }
-        }
-
-        ("POST", "/validate_fen") => {
-            let fen_input: FenInput = match serde_json::from_slice(req.body()) {
-                Ok(fi) => fi,
-                Err(e) => {
-                    let error = format!("Invalid request body: {}", e);
-                    return Ok(Response::builder()
-                        .status(400)
-                        .body(serde_json::to_string(&error)?.into())
-                        .unwrap())
-                }
-            };
-
-            let result = handlers::validate_fen::validate_fen(fen_input.fen).await;
-            match result {
-                Ok(validate_fen_response) => {
-                    Ok(Response::builder()
-                        .status(200)
-                        .body(serde_json::to_string(&validate_fen_response)?.into())
-                        .unwrap())
-                    }
-                Err(response_error) => {
-                    Ok(Response::builder()
-                        .status(400)
-                        .body(serde_json::to_string(&response_error)?.into())
-                        .unwrap())
-                    }
-            }
-        }
-
-        _ => Ok(Response::builder()
-                .status(404)
-                .body(Body::from("Not Found"))
-                .unwrap())
+        _ => error_response(StatusCode::NOT_FOUND, "Not Found"),
     }
 }
