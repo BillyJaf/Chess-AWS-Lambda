@@ -1,6 +1,6 @@
 # Chess AWS Lambda
 
-A serverless Rust chess engine and HTTP JSON API deployed on AWS Lambda.
+A serverless Rust chess engine and HTTP JSON API built for AWS Lambda.
 
 Pairs with the TypeScript/React frontend at [BillyJaf/Chess-Frontend-TS](https://github.com/BillyJaf/Chess-Frontend-TS).
 
@@ -11,7 +11,7 @@ This service exposes stateless HTTP endpoints for validating positions, generati
 Key design choices:
 
 - **Single-crate chess core (`shakmaty`):** Strict FEN parsing, bitboard legal move generation, copy-make search, and infallible UCI/SAN formatting without string round-tripping.
-- **Model routing & alpha-beta search:** `POST /best_move` requires a `model` tier (`beginner`, `intermediate`, or `advanced`) dispatched through separate model entrypoints — currently backed by alpha-beta pruned minimax with mate-distance ordering at depths 2, 4, and 6 respectively.
+- **Model routing & alpha-beta search:** `POST /best_move` requires a `model` tier (`beginner`, `intermediate`, or `advanced`) dispatched through separate model entrypoints — currently backed by alpha-beta pruned minimax with mate-distance scoring at depths 2, 4, and 6 respectively.
 - **Piece-square evaluation:** Material & phase-aware Piece-Square Tables (early-game vs. endgame king tables) adapted from the [Simplified Evaluation Function](https://www.chessprogramming.org/Simplified_Evaluation_Function).
 - **Lambda-tuned runtime:** Single-threaded Tokio (`flavor = "current_thread"`), structured request logging via `tracing` for CloudWatch Logs, and an LTO/stripped release profile targeting small binaries and fast cold starts.
 
@@ -118,7 +118,7 @@ All non-`200` responses return a uniform JSON body `{ "error": "<message>" }`:
 
 ### Shared Types
 
-- `GameOver`: `"White"` | `"Black"` | `"Stalemate"` (`null` when the game is ongoing)
+- `GameOver`: `"White"` | `"Black"` | `"Stalemate"` | `"InsufficientMaterial"` | `"FiftyMoveRule"` (`null` when the game is ongoing; threefold repetition is out of scope for a stateless single-FEN API)
 - `ResultingGameState`:
   ```json
   {
@@ -228,7 +228,7 @@ All non-`200` responses return a uniform JSON body `{ "error": "<message>" }`:
 }
 ```
 
-**Response (`200 OK`):** returns `game_over`, `uci_move`, `san_move`, `resulting_fen`, and `resulting_legal_moves` (`Vec<ResultingGameState>`). Returns `400 Bad Request` with `{ "error": "No Legal Moves." }` if the position is already checkmate or stalemate.
+**Response (`200 OK`):** returns `game_over`, `uci_move`, `san_move`, `resulting_fen`, and `resulting_legal_moves` (`Vec<ResultingGameState>`). Returns `400 Bad Request` with `{ "error": "No Legal Moves." }` if the game is already over (checkmate, stalemate, insufficient material, or 50-move rule).
 
 <details>
 <summary>Example response</summary>
@@ -275,7 +275,3 @@ All non-`200` responses return a uniform JSON body `{ "error": "<message>" }`:
 ```
 
 </details>
-
-## Known Issues
-
-- **Draw rules:** 50-move rule and insufficient material detection.

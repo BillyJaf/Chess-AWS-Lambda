@@ -14,14 +14,20 @@ pub fn position_to_fen(pos: &Chess) -> String {
 }
 
 pub fn game_over(pos: &Chess) -> Option<GameOver> {
-    if pos.is_stalemate() {
-        return Some(GameOver::Stalemate);
-    }
     if pos.is_checkmate() {
         return match pos.turn() {
             Color::White => Some(GameOver::Black),
             Color::Black => Some(GameOver::White),
         };
+    }
+    if pos.is_stalemate() {
+        return Some(GameOver::Stalemate);
+    }
+    if pos.is_insufficient_material() {
+        return Some(GameOver::InsufficientMaterial);
+    }
+    if pos.halfmoves() >= 100 {
+        return Some(GameOver::FiftyMoveRule);
     }
     None
 }

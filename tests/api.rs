@@ -114,6 +114,79 @@ async fn best_move_returns_move_and_rejects_finished_game() {
 }
 
 #[tokio::test]
+async fn draw_rules_are_reported_and_rejected_on_best_move() {
+    // Insufficient material: reported on /legal_moves, rejected with 400 on /best_move.
+    let insufficient_fen = "4k3/8/8/8/8/2B5/8/4K3 w - - 0 1";
+    let (status, body) = send(
+        "POST",
+        "/legal_moves",
+        Body::from(json!({ "fen": insufficient_fen }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["game_over"], json!("InsufficientMaterial"));
+
+    let (status, body) = send(
+        "POST",
+        "/best_move",
+        Body::from(json!({ "fen": insufficient_fen, "model": "beginner" }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body, json!({ "error": "No Legal Moves." }));
+
+    // 50-move rule (100 halfmoves): reported on /legal_moves, rejected with 400 on /best_move.
+    let fifty_move_fen = "4k3/8/8/8/8/8/8/R3K3 w - - 100 51";
+    let (status, body) = send(
+        "POST",
+        "/legal_moves",
+        Body::from(json!({ "fen": fifty_move_fen }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["game_over"], json!("FiftyMoveRule"));
+
+    let (status, body) = send(
+        "POST",
+        "/best_move",
+        Body::from(json!({ "fen": fifty_move_fen, "model": "beginner" }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body, json!({ "error": "No Legal Moves." }));
+
+    // At 99 halfmoves, the position is still ongoing, and quiet resulting moves report FiftyMoveRule.
+    let ninety_nine_fen = "4k3/8/8/8/8/8/8/R3K3 w - - 99 50";
+    let (status, body) = send(
+        "POST",
+        "/legal_moves",
+        Body::from(json!({ "fen": ninety_nine_fen }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["game_over"], Value::Null);
+    let ra2 = body["legal_moves"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["uci_move"] == "a1a2")
+        .expect("expected Ra2 in legal_moves");
+    assert_eq!(ra2["game_over"], json!("FiftyMoveRule"));
+
+    // Capturing the last piece into K vs K reports InsufficientMaterial on /best_move.
+    let capture_into_draw_fen = "4k3/8/8/8/8/8/r7/1K6 w - - 0 1";
+    let (status, body) = send(
+        "POST",
+        "/best_move",
+        Body::from(json!({ "fen": capture_into_draw_fen, "model": "intermediate" }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["uci_move"], json!("b1a2"));
+    assert_eq!(body["game_over"], json!("InsufficientMaterial"));
+}
+
+#[tokio::test]
 async fn best_move_requires_valid_model() {
     let (status, body) = send(
         "POST",

@@ -1,18 +1,10 @@
-use std::cmp::Ordering;
-
 use serde::{Deserialize, Serialize};
 use shakmaty::{Chess, Move};
 
-/// Represents an evaluation score along with its height in the game tree.
-/// Height refers to the number of levels a node is from the deepest leaf.
-///
-/// - `evaluation` is the evaluation score.
-/// - `height` is the height of the node in the search tree.
-/// - `chess_move` is the best move to make after consideration.
+/// Represents a search evaluation score along with the root candidate move that produced it.
 #[derive(Debug, Eq, Clone, Copy, PartialEq)]
 pub struct MoveGenerationData {
     pub evaluation: i32,
-    pub height: u8,
     pub chess_move: Option<Move>,
 }
 
@@ -20,7 +12,6 @@ impl MoveGenerationData {
     pub fn worst_evaluation() -> Self {
         Self {
             evaluation: i32::MIN,
-            height: u8::MAX,
             chess_move: None,
         }
     }
@@ -28,28 +19,8 @@ impl MoveGenerationData {
     pub fn best_evaluation() -> Self {
         Self {
             evaluation: i32::MAX,
-            height: u8::MAX,
             chess_move: None,
         }
-    }
-}
-
-/// Order first by the evaluation.
-/// If the evaluations are equal, break ties by height so winning lines prefer
-/// faster mates (higher height) and losing lines delay mate (lower height).
-impl Ord for MoveGenerationData {
-    fn cmp(&self, other: &Self) -> Ordering {
-        match self.evaluation.cmp(&other.evaluation) {
-            Ordering::Equal if self.evaluation < 0 => other.height.cmp(&self.height),
-            Ordering::Equal => self.height.cmp(&other.height),
-            ord => ord,
-        }
-    }
-}
-
-impl PartialOrd for MoveGenerationData {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
     }
 }
 
@@ -64,6 +35,8 @@ pub enum GameOver {
     White,
     Black,
     Stalemate,
+    InsufficientMaterial,
+    FiftyMoveRule,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]

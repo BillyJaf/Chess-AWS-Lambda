@@ -9,6 +9,7 @@ use crate::{
 const BEGINNER_DEPTH: u8 = 2;
 const INTERMEDIATE_DEPTH: u8 = 4;
 const ADVANCED_DEPTH: u8 = 6;
+const HALFMOVE_MAX: u32 = 100;
 
 pub struct Engine {
     position: Chess,
@@ -56,7 +57,7 @@ impl Engine {
     }
 
     fn alpha_beta_search(&self, depth: u8) -> Option<Move> {
-        self.search(&self.position, None, depth, depth, i32::MIN, i32::MAX)
+        self.search(&self.position, None, depth, 0, i32::MIN, i32::MAX)
             .chess_move
     }
 
@@ -64,17 +65,17 @@ impl Engine {
         &self,
         pos: &Chess,
         move_made: Option<Move>,
-        node_height: u8,
-        root_height: u8,
+        depth_remaining: u8,
+        ply: u8,
         mut alpha: i32,
         mut beta: i32,
     ) -> MoveGenerationData {
         let bot_colour = self.position.turn();
 
-        if node_height == 0 {
+        if depth_remaining == 0 || pos.is_insufficient_material() || pos.halfmoves() >= HALFMOVE_MAX
+        {
             return MoveGenerationData {
-                evaluation: heuristic(pos, bot_colour),
-                height: 0,
+                evaluation: heuristic(pos, bot_colour, ply),
                 chess_move: move_made,
             };
         }
@@ -83,8 +84,7 @@ impl Engine {
 
         if legal_moves.is_empty() {
             return MoveGenerationData {
-                evaluation: heuristic(pos, bot_colour),
-                height: node_height,
+                evaluation: heuristic(pos, bot_colour, ply),
                 chess_move: move_made,
             };
         }
@@ -97,21 +97,16 @@ impl Engine {
                 let mut next = pos.clone();
                 next.play_unchecked(mv);
 
-                // We only want to propagate the moves from the root list of legal moves.
-                // If we are at the first iteration, we propagate the move we just made.
-                // If not, then we propagate our parent's move.
-                let next_move = if node_height == root_height {
-                    Some(mv)
-                } else {
-                    move_made
-                };
+                // Propagate only moves from the root list of legal moves.
+                let next_move = if ply == 0 { Some(mv) } else { move_made };
 
-                value = std::cmp::max(
-                    value,
-                    self.search(&next, next_move, node_height - 1, root_height, alpha, beta),
-                );
+                let candidate =
+                    self.search(&next, next_move, depth_remaining - 1, ply + 1, alpha, beta);
+                if candidate.evaluation > value.evaluation {
+                    value = candidate;
+                }
 
-                if value.evaluation > beta {
+                if value.evaluation >= beta {
                     break;
                 }
 
@@ -125,21 +120,13 @@ impl Engine {
                 let mut next = pos.clone();
                 next.play_unchecked(mv);
 
-                // We only want to propagate the moves from the root list of legal moves.
-                // If we are at the first iteration, we propagate the move we just made.
-                // If not, then we propagate our parent's move.
-                let next_move = if node_height == root_height {
-                    Some(mv)
-                } else {
-                    move_made
-                };
+                let candidate =
+                    self.search(&next, move_made, depth_remaining - 1, ply + 1, alpha, beta);
+                if candidate.evaluation < value.evaluation {
+                    value = candidate;
+                }
 
-                value = std::cmp::min(
-                    value,
-                    self.search(&next, next_move, node_height - 1, root_height, alpha, beta),
-                );
-
-                if value.evaluation < alpha {
+                if value.evaluation <= alpha {
                     break;
                 }
 
