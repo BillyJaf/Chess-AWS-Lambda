@@ -1,12 +1,12 @@
 use crate::{
     bot::engine::Engine,
-    types::{BestMoveResponse, ResponseError},
+    types::{BestMoveResponse, BotModel, ResponseError},
     utils::{game_over, get_resulting_game_states, parse_position, position_to_fen},
 };
 
-pub fn best_move(fen: &str) -> Result<BestMoveResponse, ResponseError> {
+pub fn best_move(fen: &str, model: BotModel) -> Result<BestMoveResponse, ResponseError> {
     let position = parse_position(fen).map_err(|error| ResponseError { error })?;
-    let engine = Engine::new(position);
+    let engine = Engine::new(position, model);
 
     let Some(best_move) = engine.best_move() else {
         return Err(ResponseError {

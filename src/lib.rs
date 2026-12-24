@@ -3,7 +3,7 @@ use std::time::Instant;
 use lambda_http::{Body, Error, Request, Response, http::StatusCode, tracing};
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::types::{FenInput, ResponseError};
+use crate::types::{BestMoveInput, FenInput, ResponseError};
 
 pub mod bot;
 pub mod handlers;
@@ -51,8 +51,8 @@ pub async fn handler(req: Request) -> Result<Response<Body>, Error> {
             json_response(StatusCode::OK, &handlers::health_check::health_check())
         }
 
-        ("POST", "/best_move") => match parse_json::<FenInput>(&req) {
-            Ok(input) => result_response(handlers::best_move::best_move(&input.fen)),
+        ("POST", "/best_move") => match parse_json::<BestMoveInput>(&req) {
+            Ok(input) => result_response(handlers::best_move::best_move(&input.fen, input.model)),
             Err(err) => json_response(StatusCode::BAD_REQUEST, &err),
         },
 

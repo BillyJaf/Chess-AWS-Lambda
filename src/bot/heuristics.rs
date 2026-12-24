@@ -1,5 +1,7 @@
 use shakmaty::{Chess, Color, Position, Role};
 
+use crate::{types::GameOver, utils::game_over};
+
 pub const WIN_SCORE: i32 = i32::MAX - 1;
 pub const LOSS_SCORE: i32 = i32::MIN + 1;
 pub const DRAW_SCORE: i32 = 0;
@@ -13,21 +15,25 @@ const ROOK_VALUE: i32 = 500;
 const QUEEN_VALUE: i32 = 900;
 const KING_VALUE: i32 = 20_000;
 
-pub fn is_game_over(pos: &Chess) -> bool {
-    pos.is_checkmate() || pos.is_stalemate()
-}
-
 pub fn heuristic(pos: &Chess, bot_colour: Color) -> i32 {
-    if pos.is_checkmate() {
-        if pos.turn() == bot_colour {
-            return LOSS_SCORE;
-        } else {
-            return WIN_SCORE;
-        }
-    }
-
-    if pos.is_stalemate() {
-        return DRAW_SCORE;
+    if let Some(outcome) = game_over(pos) {
+        return match outcome {
+            GameOver::Stalemate => DRAW_SCORE,
+            GameOver::White => {
+                if bot_colour == Color::White {
+                    WIN_SCORE
+                } else {
+                    LOSS_SCORE
+                }
+            }
+            GameOver::Black => {
+                if bot_colour == Color::Black {
+                    WIN_SCORE
+                } else {
+                    LOSS_SCORE
+                }
+            }
+        };
     }
 
     // Count the pieces on board by traditional evaluation.

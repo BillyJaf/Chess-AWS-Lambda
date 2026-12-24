@@ -105,7 +105,21 @@ pub struct ResponseError {
     pub error: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BotModel {
+    Beginner,
+    Intermediate,
+    Advanced,
+}
+
 #[derive(Deserialize)]
 pub struct FenInput {
     pub fen: String,
+}
+
+#[derive(Deserialize)]
+pub struct BestMoveInput {
+    pub fen: String,
+    pub model: BotModel,
 }

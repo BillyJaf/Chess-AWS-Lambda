@@ -11,7 +11,7 @@ This service exposes stateless HTTP endpoints for validating positions, generati
 Key design choices:
 
 - **Single-crate chess core (`shakmaty`):** Strict FEN parsing, bitboard legal move generation, copy-make search, and infallible UCI/SAN formatting without string round-tripping.
-- **Alpha-beta search with mate-distance ordering:** Fixed depth-4 minimax with alpha-beta pruning that prefers faster checkmates when winning and delays checkmate when losing.
+- **Model routing & alpha-beta search:** `POST /best_move` requires a `model` tier (`beginner`, `intermediate`, or `advanced`) dispatched through separate model entrypoints — currently backed by alpha-beta pruned minimax with mate-distance ordering at depths 2, 4, and 6 respectively.
 - **Piece-square evaluation:** Material & phase-aware Piece-Square Tables (early-game vs. endgame king tables) adapted from the [Simplified Evaluation Function](https://www.chessprogramming.org/Simplified_Evaluation_Function).
 - **Lambda-tuned runtime:** Single-threaded Tokio (`flavor = "current_thread"`), structured request logging via `tracing` for CloudWatch Logs, and an LTO/stripped release profile targeting small binaries and fast cold starts.
 
@@ -24,7 +24,7 @@ Key design choices:
 │   ├── types.rs              # Engine search types and API request/response DTOs
 │   ├── utils.rs              # FEN parsing/serialization and legal move expansion
 │   ├── bot/
-│   │   ├── engine.rs         # Alpha-beta search engine
+│   │   ├── engine.rs         # Model routing and alpha-beta search engine
 │   │   └── heuristics.rs     # Material and piece-square table evaluation
 │   └── handlers/
 │       ├── health_check.rs   # GET  /health_check
@@ -91,7 +91,7 @@ $legal = Invoke-RestMethod -Method Post -Uri "$base/legal_moves" -ContentType "a
 "game_over=$($legal.game_over), count=$($legal.legal_moves.Count)"
 
 # POST /best_move (mate-in-1 -> Ra8#)
-$mate = @{ fen = "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1" } | ConvertTo-Json
+$mate = @{ fen = "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1"; model = "intermediate" } | ConvertTo-Json
 Invoke-RestMethod -Method Post -Uri "$base/best_move" -ContentType "application/json" -Body $mate | ConvertTo-Json -Depth 4
 ```
 
@@ -220,10 +220,11 @@ All non-`200` responses return a uniform JSON body `{ "error": "<message>" }`:
 
 ### `POST /best_move`
 
-**Request:**
+**Request:** requires `fen` (`String`) and `model` (`"beginner"` | `"intermediate"` | `"advanced"`, currently depths `2` / `4` / `6`):
 ```json
 {
-  "fen": "k7/8/8/8/8/8/6P1/K7 b - - 0 1"
+  "fen": "k7/8/8/8/8/8/6P1/K7 b - - 0 1",
+  "model": "intermediate"
 }
 ```
 

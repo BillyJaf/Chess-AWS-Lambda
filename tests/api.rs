@@ -83,26 +83,65 @@ async fn legal_moves_rejects_invalid_fen() {
 
 #[tokio::test]
 async fn best_move_returns_move_and_rejects_finished_game() {
-    let (status, body) = send(
-        "POST",
-        "/best_move",
-        Body::from(json!({ "fen": "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1" }).to_string()),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["uci_move"], json!("a1a8"));
-    assert_eq!(body["san_move"], json!("Ra8#"));
-    assert_eq!(body["game_over"], json!("White"));
-    assert_eq!(body["resulting_legal_moves"], json!([]));
+    for model in ["beginner", "intermediate", "advanced"] {
+        let (status, body) = send(
+            "POST",
+            "/best_move",
+            Body::from(
+                json!({
+                    "fen": "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1",
+                    "model": model
+                })
+                .to_string(),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["uci_move"], json!("a1a8"));
+        assert_eq!(body["san_move"], json!("Ra8#"));
+        assert_eq!(body["game_over"], json!("White"));
+        assert_eq!(body["resulting_legal_moves"], json!([]));
+    }
 
     let (status, body) = send(
         "POST",
         "/best_move",
-        Body::from(json!({ "fen": FOOLS_MATE_FEN }).to_string()),
+        Body::from(json!({ "fen": FOOLS_MATE_FEN, "model": "intermediate" }).to_string()),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(body, json!({ "error": "No Legal Moves." }));
+}
+
+#[tokio::test]
+async fn best_move_requires_valid_model() {
+    let (status, body) = send(
+        "POST",
+        "/best_move",
+        Body::from(json!({ "fen": START_FEN }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Invalid request body:")
+    );
+
+    let (status, body) = send(
+        "POST",
+        "/best_move",
+        Body::from(json!({ "fen": START_FEN, "model": "grandmaster" }).to_string()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Invalid request body:")
+    );
 }
 
 #[tokio::test]
