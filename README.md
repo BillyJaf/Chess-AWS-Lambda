@@ -46,16 +46,53 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 ```
 
-### Run & Package for AWS Lambda
+### Run Locally & Package for AWS Lambda
 
-Using [cargo-lambda](https://www.cargo-lambda.info/):
+Install [cargo-lambda](https://www.cargo-lambda.info/guide/installation.html):
+
+```powershell
+# Windows (WinGet, Scoop, or pip)
+winget install CargoLambda.CargoLambda
+# scoop bucket add cargo-lambda https://github.com/cargo-lambda/scoop-cargo-lambda; scoop install cargo-lambda/cargo-lambda
+# pip install cargo-lambda
+```
+
+Run the local emulator or build a release artifact:
 
 ```bash
-# Local HTTP emulator (http://localhost:9000)
-cargo lambda watch
+# Local HTTP emulator at http://localhost:9000 (--release recommended for fast search)
+# Routes are served at the root (e.g. http://localhost:9000/health_check), matching
+# the Chess-Frontend-TS Vite dev proxy default. Compiles lazily on the first request.
+cargo lambda watch --release
 
 # Optimized release build for AWS Lambda (Graviton2 / ARM64)
 cargo lambda build --release --arm64
+```
+
+### Local Sanity Checks (PowerShell)
+
+While `cargo lambda watch --release` is running:
+
+```powershell
+$base = "http://localhost:9000"
+
+# GET /health_check
+Invoke-RestMethod -Method Get -Uri "$base/health_check" | ConvertTo-Json
+
+# POST /validate_fen (valid & invalid)
+$start = @{ fen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "$base/validate_fen" -ContentType "application/json" -Body $start | ConvertTo-Json
+
+$bad = @{ fen = "not-a-fen" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "$base/validate_fen" -ContentType "application/json" -Body $bad | ConvertTo-Json
+
+# POST /legal_moves (20 moves from starting position)
+$legal = Invoke-RestMethod -Method Post -Uri "$base/legal_moves" -ContentType "application/json" -Body $start
+"game_over=$($legal.game_over), count=$($legal.legal_moves.Count)"
+
+# POST /best_move (mate-in-1 -> Ra8#)
+$mate = @{ fen = "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1" } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri "$base/best_move" -ContentType "application/json" -Body $mate | ConvertTo-Json -Depth 4
 ```
 
 ## API Reference
