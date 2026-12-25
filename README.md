@@ -1,8 +1,8 @@
-# Chess AWS Lambda
+# Chess Backend Lambda
 
 A serverless Rust chess engine and HTTP JSON API built for AWS Lambda.
 
-Pairs with the TypeScript/React frontend at [BillyJaf/Chess-Frontend-TS](https://github.com/BillyJaf/Chess-Frontend-TS).
+Pairs with the TypeScript/React frontend at [BillyJaf/Chess-Frontend-v1](https://github.com/BillyJaf/Chess-Frontend-v1).
 
 ## Overview
 
@@ -62,7 +62,7 @@ Run the local emulator or build a release artefact:
 ```bash
 # Local HTTP emulator at http://localhost:9000 (--release recommended for fast search)
 # Routes are served at the root (e.g. http://localhost:9000/health_check), matching
-# the Chess-Frontend-TS Vite dev proxy default. Compiles lazily on the first request.
+# the Chess-Frontend-v1 Vite dev proxy default. Compiles lazily on the first request.
 cargo lambda watch --release
 
 # Optimised release build for AWS Lambda (Graviton2 / ARM64)
