@@ -22,7 +22,7 @@ Key design choices:
 │   ├── main.rs               # Thin AWS Lambda entrypoint (tracing + lambda_http)
 │   ├── lib.rs                # HTTP router, JSON helpers, structured request logging
 │   ├── types.rs              # Engine search types and API request/response DTOs
-│   ├── utils.rs              # FEN parsing/serialization and legal move expansion
+│   ├── utils.rs              # FEN parsing/serialisation and legal move expansion
 │   ├── bot/
 │   │   ├── engine.rs         # Model routing and alpha-beta search engine
 │   │   └── heuristics.rs     # Material and piece-square table evaluation
@@ -57,7 +57,7 @@ winget install CargoLambda.CargoLambda
 # pip install cargo-lambda
 ```
 
-Run the local emulator or build a release artifact:
+Run the local emulator or build a release artefact:
 
 ```bash
 # Local HTTP emulator at http://localhost:9000 (--release recommended for fast search)
@@ -65,7 +65,7 @@ Run the local emulator or build a release artifact:
 # the Chess-Frontend-TS Vite dev proxy default. Compiles lazily on the first request.
 cargo lambda watch --release
 
-# Optimized release build for AWS Lambda (Graviton2 / ARM64)
+# Optimised release build for AWS Lambda (Graviton2 / ARM64)
 cargo lambda build --release --arm64
 ```
 
